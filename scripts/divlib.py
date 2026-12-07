@@ -141,6 +141,8 @@ def analyse(
     gap = known_gap
     cex = d(confirmed_ex) if confirmed_ex else None
     cpay = d(confirmed_pay) if confirmed_pay else None
+    if cex and cpay and not (0 <= (cpay - cex).days <= 75):
+        cpay = None  # Yahoo sometimes pairs a new ex-date with a stale pay date
     if cex and cpay and 0 <= (cpay - cex).days <= 120:
         gap = (cpay - cex).days
     if gap is None:
