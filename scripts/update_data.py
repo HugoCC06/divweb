@@ -81,7 +81,7 @@ WINDOW_YEARS = 12  # Yahoo returns at most ~169 dividend events per request (old
 
 
 def _chart_window(ysym: str, start: int, end: int):
-    js = get_json(CHART.format(sym=ysym), {"period1": start, "period2": end, "interval": "3mo", "events": "div"})
+    js = get_json(CHART.format(sym=ysym), {"period1": start, "period2": end, "interval": "1wk", "events": "div"})
     try:
         res = js["chart"]["result"][0]
     except (TypeError, KeyError, IndexError):

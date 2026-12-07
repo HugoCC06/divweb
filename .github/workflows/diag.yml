@@ -10,10 +10,12 @@ jobs:
       - run: pip install requests -q
       - run: |
           cd scripts && python3 - <<'PY'
-          import datetime as dt, update_data as ud
+          import datetime as dt, update_data as ud, traceback
           from divlib import analyse
-          for s in ["KO","MO","MCD","O","AGNC","FRO","UNP","STWD","ULVR.L","LGEN.L","JNJ","PG"]:
+          for s in ["KO","MO","O","AGNC","FRO","LGEN.L","ULVR.L","MAIN"]:
             c=ud.fetch_chart(s); r=analyse(c["divs"],dt.date.today(),"UK" if s.endswith(".L") else "US",price=c["price"])
-            print("CHK",s,len(c["divs"]),"divs from",c["divs"][0][0],"f",r["f"],"act",r["act"],"ann",r["ann"],"yl",r.get("yl"),"stk",r["stk"],"g5",r["g5"],"last",r["last"],"next",r["pr"][:1])
-          print("CHK sum",ud.fetch_summary("KO"))
+            print("CHK",s,len(c["divs"]),"from",c["divs"][0][0],"f",r["f"],"act",r["act"],"ann",r["ann"],"yl",r.get("yl"),"stk",r["stk"],"last",r["last"],"h",r["h"][-5:],"next",r["pr"][:2])
+          s,cr=ud._yahoo_auth(); print("CHK crumb",cr, dict(s.cookies).keys())
+          q=s.get("https://query2.finance.yahoo.com/v10/finance/quoteSummary/KO",params={"modules":"calendarEvents,assetProfile","crumb":cr},timeout=20)
+          print("CHK q",q.status_code,q.text[:400])
           PY
