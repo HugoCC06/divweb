@@ -46,30 +46,36 @@ def freq_from_interval(days: float) -> int:
 
 
 def infer_frequency(hist: list[tuple[dt.date, float]], today: dt.date) -> int:
-    """Median gap between payments over the last ~3 years."""
-    recent = [h for h in hist if h[0] > today - 3 * 366 * DAY] or hist[-6:]
-    if len(recent) < 2:
-        return 1
-    gaps = [(b[0] - a[0]).days for a, b in zip(recent, recent[1:]) if (b[0] - a[0]).days > 3]
-    if not gaps:
-        return 1
-    return freq_from_interval(median(gaps))
+    """Payments per year, from how many were paid in the last two years (robust to uneven
+    interim/final gaps), falling back to the median gap for young histories."""
+    last = hist[-1][0]
+    n2 = len({x for x, _ in hist if x > last - 730 * DAY})
+    gaps = [(b[0] - a[0]).days for a, b in zip(hist[-9:], hist[-8:]) if (b[0] - a[0]).days > 3]
+    by_gap = freq_from_interval(median(gaps)) if gaps else 1
+    if hist[0][0] > last - 700 * DAY:  # less than two years of history
+        return by_gap
+    per_year = n2 / 2
+    best = min((1, 2, 4, 12, 52), key=lambda f: abs(per_year - f) / f)
+    return best
 
 
 def mark_specials(hist, freq):
-    """Return list of booleans: True where a payment looks like a one-off special."""
+    """True where a payment is an off-schedule extra (special / supplemental)."""
     period = 365.25 / freq
     out = []
     n = len(hist)
     for i, (date, amt) in enumerate(hist):
         window = [a for (dd, a) in hist if abs((dd - date).days) <= 800 and dd != date]
         med = median(window) if window else amt
-        big = med > 0 and amt > 2.5 * med
-        # an "extra" payment squeezed between two regular ones
-        close_prev = i > 0 and (date - hist[i - 1][0]).days < 0.35 * period
-        close_next = i < n - 1 and (hist[i + 1][0] - date).days < 0.35 * period
-        squeezed = freq <= 12 and (close_prev or close_next) and med > 0 and abs(amt - med) / med > 0.25
-        out.append(bool(big or squeezed))
+        close_prev = i > 0 and (date - hist[i - 1][0]).days < 0.4 * period
+        close_next = i < n - 1 and (hist[i + 1][0] - date).days < 0.4 * period
+        differs = med > 0 and abs(amt - med) / med > 0.2
+        squeezed = freq <= 12 and (close_prev or close_next) and differs
+        # of a close pair, only the one further from the typical amount is the special
+        if squeezed:
+            nb = hist[i - 1][1] if close_prev else hist[i + 1][1]
+            squeezed = abs(amt - med) >= abs(nb - med)
+        out.append(bool(squeezed))
     return out
 
 
@@ -140,14 +146,18 @@ def analyse(
     if gap is None:
         gap = DEFAULT_GAP.get(region, 21)
 
-    active = (today - last_ex).days <= period * 1.6 + 30
+    last_any = hist[-1][0]
+    active = (today - max(last_ex, last_any)).days <= period * 1.6 + 30
+    recent = [a for (x, a) in regular if x > last_ex - dt.timedelta(days=365 - period / 2)]
+    variable = freq >= 4 and len(recent) >= 3 and (max(recent) / max(min(recent), 1e-9)) > 1.6
+    if variable:
+        last_amt = sum(recent) / len(recent)
 
     # ---- projection -------------------------------------------------------
     proj: list[dict] = []
     if active:
         # the last year's worth of regular payments is the template
-        template = [h for h in regular if h[0] > last_ex - dt.timedelta(days=period * (freq - 0.5))]
-        template = template[-freq:] if freq <= 12 else template[-52:]
+        template = [h for h in regular if h[0] > last_ex - dt.timedelta(days=365 - period / 2)]
         horizon = today + 400 * DAY
         for (x, a) in template:
             amt = last_amt if freq >= 4 else a

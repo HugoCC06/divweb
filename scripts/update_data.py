@@ -40,7 +40,7 @@ THREADS = 6
 MAX_NEW_PER_RUN = 4000      # never-checked symbols handled per normal run
 MAX_CALENDAR_PER_RUN = 1500  # confirmed-date lookups per run
 MAX_PROFILE_PER_RUN = 1500   # sector lookups per run (filled in gradually)
-SCHEMA = 3                   # bump to force a full refresh after a logic change
+SCHEMA = 4                   # bump to force a full refresh after a logic change
 
 _local = threading.local()
 _backoff_until = 0.0
@@ -130,7 +130,7 @@ def _yahoo_auth(reset: bool = False):
             _crumb.clear()
         if not _crumb:
             s = requests.Session()
-            s.headers.update(UA)
+            s.headers["User-Agent"] = UA["User-Agent"]
             try:
                 s.get("https://fc.yahoo.com", timeout=20)
             except requests.RequestException:
