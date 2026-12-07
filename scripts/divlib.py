@@ -138,7 +138,7 @@ def analyse(
     last_ex, last_amt = regular[-1]
 
     # Gap between ex-date and pay date
-    gap = known_gap
+    gap = known_gap if known_gap is not None and 0 <= known_gap <= 75 else None
     cex = d(confirmed_ex) if confirmed_ex else None
     cpay = d(confirmed_pay) if confirmed_pay else None
     if cex and cpay and not (0 <= (cpay - cex).days <= 75):
