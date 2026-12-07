@@ -40,7 +40,7 @@ THREADS = 6
 MAX_NEW_PER_RUN = 4000      # never-checked symbols handled per normal run
 MAX_CALENDAR_PER_RUN = 1500  # confirmed-date lookups per run
 MAX_PROFILE_PER_RUN = 1500   # sector lookups per run (filled in gradually)
-SCHEMA = 2                   # bump to force a full refresh after a logic change
+SCHEMA = 3                   # bump to force a full refresh after a logic change
 
 _local = threading.local()
 _backoff_until = 0.0
@@ -77,26 +77,45 @@ def get_json(url: str, params: dict | None = None, tries: int = 4):
 
 # ---------------------------------------------------------------- fetchers (swappable in tests)
 
-def fetch_chart(ysym: str) -> dict | None:
-    """Dividend history + latest price + currency from Yahoo's chart endpoint."""
-    # Weekly bars: Yahoo keeps at most one dividend event per bar, so coarser intervals drop payments.
-    js = get_json(CHART.format(sym=ysym), {"range": "max", "interval": "1wk", "events": "div", "includePrePost": "false"})
+WINDOW_YEARS = 12  # Yahoo returns at most ~169 dividend events per request (oldest first), so page by window
+
+
+def _chart_window(ysym: str, start: int, end: int):
+    js = get_json(CHART.format(sym=ysym), {"period1": start, "period2": end, "interval": "3mo", "events": "div"})
     try:
         res = js["chart"]["result"][0]
     except (TypeError, KeyError, IndexError):
-        return None
-    meta = res.get("meta", {})
+        return None, []
     divs = []
     for ev in (res.get("events") or {}).get("dividends", {}).values():
         try:
             divs.append((dt.datetime.fromtimestamp(int(ev["date"]), dt.timezone.utc).date().isoformat(), float(ev["amount"])))
         except (KeyError, TypeError, ValueError):
             pass
+    return res.get("meta", {}), divs
+
+
+def fetch_chart(ysym: str) -> dict | None:
+    """Full dividend history + latest price + currency, fetched newest window first."""
+    now = int(time.time()) + 86400
+    span = int(WINDOW_YEARS * 365.25 * 86400)
+    meta, divs = _chart_window(ysym, now - span, now)
+    if meta is None:
+        return None
+    end = now - span
+    first_trade = meta.get("firstTradeDate") or 0
+    # keep paging back while the window was full of dividends (long-history payers), up to 1960
+    while divs and end > max(first_trade, -315619200) and min(d for d, _ in divs) < dt.date.fromtimestamp(end + 400 * 86400).isoformat():
+        _, older = _chart_window(ysym, end - span, end)
+        if not older:
+            break
+        divs += older
+        end -= span
     return {
         "price": meta.get("regularMarketPrice"),
         "currency": meta.get("currency"),
         "name": meta.get("longName") or meta.get("shortName"),
-        "divs": divs,
+        "divs": sorted(set(divs)),
     }
 
 

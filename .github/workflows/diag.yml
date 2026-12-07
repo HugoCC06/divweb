@@ -6,18 +6,14 @@ jobs:
   d:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - run: pip install requests -q
       - run: |
-          python3 - <<'PY'
-          import requests, datetime as dt
-          s=requests.Session(); s.headers["User-Agent"]="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
-          for sym in ["KO","MO","MCD","FRO","ULVR.L"]:
-            for rng,iv in [("max","1wk"),("max","1d"),("max","1mo"),("10y","1d"),("max","3mo")]:
-              r=s.get(f"https://query2.finance.yahoo.com/v8/finance/chart/{sym}",params={"range":rng,"interval":iv,"events":"div"},timeout=30)
-              try:
-                ev=r.json()["chart"]["result"][0].get("events",{}).get("dividends",{})
-                ds=sorted(dt.datetime.utcfromtimestamp(v["date"]).date().isoformat() for v in ev.values())
-                print(sym,rng,iv,r.status_code,len(r.content)//1024,"KB",len(ds),"divs; since 2023:",sum(d>="2023" for d in ds), ds[-4:])
-              except Exception as e: print(sym,rng,iv,r.status_code,e)
-          c=s.get("https://fc.yahoo.com",timeout=20); r=s.get("https://query1.finance.yahoo.com/v1/test/getcrumb",timeout=20); print("crumb",r.status_code,r.text[:20])
-          q=s.get("https://query2.finance.yahoo.com/v10/finance/quoteSummary/KO",params={"modules":"calendarEvents,assetProfile","crumb":r.text},timeout=20); print("summary",q.status_code,q.text[:300])
+          cd scripts && python3 - <<'PY'
+          import datetime as dt, update_data as ud
+          from divlib import analyse
+          for s in ["KO","MO","MCD","O","AGNC","FRO","UNP","STWD","ULVR.L","LGEN.L","JNJ","PG"]:
+            c=ud.fetch_chart(s); r=analyse(c["divs"],dt.date.today(),"UK" if s.endswith(".L") else "US",price=c["price"])
+            print("CHK",s,len(c["divs"]),"divs from",c["divs"][0][0],"f",r["f"],"act",r["act"],"ann",r["ann"],"yl",r.get("yl"),"stk",r["stk"],"g5",r["g5"],"last",r["last"],"next",r["pr"][:1])
+          print("CHK sum",ud.fetch_summary("KO"))
           PY
