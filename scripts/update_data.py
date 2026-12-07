@@ -39,7 +39,8 @@ SPARK = "https://query1.finance.yahoo.com/v7/finance/spark"
 THREADS = 6
 MAX_NEW_PER_RUN = 4000      # never-checked symbols handled per normal run
 MAX_CALENDAR_PER_RUN = 1500  # confirmed-date lookups per run
-MAX_PROFILE_PER_RUN = 300    # sector lookups per run (filled in gradually)
+MAX_PROFILE_PER_RUN = 1500   # sector lookups per run (filled in gradually)
+SCHEMA = 2                   # bump to force a full refresh after a logic change
 
 _local = threading.local()
 _backoff_until = 0.0
@@ -78,7 +79,8 @@ def get_json(url: str, params: dict | None = None, tries: int = 4):
 
 def fetch_chart(ysym: str) -> dict | None:
     """Dividend history + latest price + currency from Yahoo's chart endpoint."""
-    js = get_json(CHART.format(sym=ysym), {"range": "max", "interval": "3mo", "events": "div", "includePrePost": "false"})
+    # Weekly bars: Yahoo keeps at most one dividend event per bar, so coarser intervals drop payments.
+    js = get_json(CHART.format(sym=ysym), {"range": "max", "interval": "1wk", "events": "div", "includePrePost": "false"})
     try:
         res = js["chart"]["result"][0]
     except (TypeError, KeyError, IndexError):
@@ -98,27 +100,64 @@ def fetch_chart(ysym: str) -> dict | None:
     }
 
 
-def fetch_calendar(ysym: str) -> tuple[str | None, str | None]:
-    """Confirmed (announced) ex-dividend and payment date, if Yahoo has them."""
-    try:
-        import yfinance as yf
+_crumb_lock = threading.Lock()
+_crumb: dict = {}
 
-        cal = yf.Ticker(ysym).calendar or {}
-        ex = cal.get("Ex-Dividend Date")
-        pay = cal.get("Dividend Date")
-        return (ex.isoformat() if ex else None, pay.isoformat() if pay else None)
-    except Exception:  # noqa: BLE001
-        return (None, None)
+
+def _yahoo_auth(reset: bool = False):
+    """Cookie + crumb needed by Yahoo's quoteSummary endpoint (shared by all threads)."""
+    with _crumb_lock:
+        if reset:
+            _crumb.clear()
+        if not _crumb:
+            s = requests.Session()
+            s.headers.update(UA)
+            try:
+                s.get("https://fc.yahoo.com", timeout=20)
+            except requests.RequestException:
+                pass
+            r = s.get("https://query1.finance.yahoo.com/v1/test/getcrumb", timeout=20)
+            crumb = r.text.strip()
+            if r.status_code != 200 or not crumb or "<" in crumb:
+                raise RuntimeError(f"no crumb ({r.status_code})")
+            _crumb.update(session=s, crumb=crumb)
+        return _crumb["session"], _crumb["crumb"]
+
+
+def fetch_summary(ysym: str) -> tuple[str | None, str | None, str | None]:
+    """Announced ex-dividend date, payment date and sector."""
+    for attempt in range(3):
+        try:
+            s, crumb = _yahoo_auth(reset=attempt > 0)
+            r = s.get(f"https://query2.finance.yahoo.com/v10/finance/quoteSummary/{ysym}",
+                      params={"modules": "calendarEvents,assetProfile", "crumb": crumb}, timeout=20)
+            if r.status_code == 401:
+                continue
+            if r.status_code == 429:
+                time.sleep(15 * (attempt + 1))
+                continue
+            if r.status_code == 404:
+                return (None, None, None)
+            res = r.json()["quoteSummary"]["result"][0]
+            cal = res.get("calendarEvents") or {}
+
+            def day(k):
+                v = (cal.get(k) or {}).get("raw")
+                return dt.datetime.fromtimestamp(int(v), dt.timezone.utc).date().isoformat() if v else None
+
+            return (day("exDividendDate"), day("dividendDate"), (res.get("assetProfile") or {}).get("sector"))
+        except Exception:  # noqa: BLE001
+            time.sleep(2 + attempt * 3)
+    return (None, None, None)
+
+
+def fetch_calendar(ysym: str) -> tuple[str | None, str | None]:
+    ex, pay, _ = fetch_summary(ysym)
+    return (ex, pay)
 
 
 def fetch_sector(ysym: str) -> str | None:
-    try:
-        import yfinance as yf
-
-        info = yf.Ticker(ysym).info or {}
-        return info.get("sector") or info.get("category") or info.get("quoteType")
-    except Exception:  # noqa: BLE001
-        return None
+    return fetch_summary(ysym)[2]
 
 
 def fetch_prices(ysyms: list[str]) -> dict[str, float]:
@@ -241,6 +280,9 @@ def main() -> None:
     meta_prev = load_json(DATA / "meta.json", {})
     recs = {} if meta_prev.get("demo") else load_records()
     state: dict[str, str] = {} if meta_prev.get("demo") else load_json(DATA / "state.json", {})
+    if meta_prev.get("schema") != SCHEMA:
+        args.full = True
+        print(f"data schema changed -> full refresh", flush=True)
 
     # ---- choose what to refresh
     slot = today.toordinal() % 7
@@ -290,9 +332,14 @@ def main() -> None:
     ][:MAX_CALENDAR_PER_RUN]
     print(f"confirming dates for {len(soon)} payers", flush=True)
     with ThreadPoolExecutor(THREADS) as pool:
-        futs = {pool.submit(fetch_calendar, by_sym[s]["y"]): s for s in soon if s in by_sym}
+        futs = {pool.submit(fetch_summary, by_sym[s]["y"]): s for s in soon if s in by_sym}
         cals = {futs[f]: f.result() for f in as_completed(futs)}
-    for s, cal in cals.items():
+    ok = sum(1 for v in cals.values() if v != (None, None, None))
+    print(f"  got confirmed data for {ok} of {len(cals)}", flush=True)
+    for s, (cx, cp, sec) in cals.items():
+        if sec:
+            recs[s]["sec"] = sec
+        cal = (cx, cp)
         if cal == (None, None):
             continue
         c = fetched.get(s) or {"divs": [(h[0], h[1]) for h in recs[s]["h"]], "price": recs[s].get("p"), "currency": recs[s].get("c")}
@@ -375,6 +422,7 @@ def main() -> None:
         "symbols": len(universe),
         "payers": payers,
         "demo": False,
+        "schema": SCHEMA,
     }
     write_json(DATA / "meta.json", meta)
     print(f"done: {payers} active dividend payers, {len(upcoming)} upcoming events", flush=True)
