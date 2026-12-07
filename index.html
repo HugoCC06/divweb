@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Payday — Dividend Calendar</title>
+  <meta name="description" content="Dividend calendar and income tracker for every US and UK stock. Ex-dates, pay dates, DRIP projections.">
+  <meta name="theme-color" content="#f5f4ef">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/app.css">
+  <script>
+    try { const t = JSON.parse(localStorage.getItem('payday.v1') || '{}').settings?.theme;
+      if (t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.dataset.theme = 'dark'; } catch (e) {}
+  </script>
+</head>
+<body>
+  <div class="app">
+    <aside class="side" id="side">
+      <a class="brand" href="#/">
+        <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><rect x="3" y="5" width="26" height="24" rx="7" fill="var(--accent)"/><rect x="3" y="5" width="26" height="8" rx="4" fill="var(--accent-deep)"/><circle cx="16" cy="21" r="4.2" fill="none" stroke="#fff" stroke-width="2.2"/><path d="M16 17.2v-1.6M16 26.4v-1.6" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>
+        <span>Payday</span>
+      </a>
+      <div class="pf-switch">
+        <select id="pfSelect" aria-label="Portfolio"></select>
+      </div>
+      <nav class="nav" id="nav">
+        <a href="#/" data-r="">
+          <svg viewBox="0 0 24 24"><path d="M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-4H4zM14 4v4h6V4z"/></svg>Overview</a>
+        <a href="#/calendar" data-r="calendar">
+          <svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Calendar</a>
+        <a href="#/holdings" data-r="holdings">
+          <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg>Holdings</a>
+        <a href="#/watchlist" data-r="watchlist">
+          <svg viewBox="0 0 24 24"><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></svg>Watchlist</a>
+        <a href="#/explore" data-r="explore">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>Explore</a>
+        <a href="#/projections" data-r="projections">
+          <svg viewBox="0 0 24 24"><path d="M4 19L9.5 13l4 3.5L20 8"/><path d="M15 8h5v5"/></svg>DRIP &amp; growth</a>
+        <a href="#/settings" data-r="settings">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M21.5 12h-3M5.5 12h-3M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1M18.7 18.7l-2.1-2.1M7.4 7.4L5.3 5.3"/></svg>Settings</a>
+      </nav>
+      <div class="side-foot" id="dataStamp"></div>
+    </aside>
+
+    <div class="main">
+      <header class="top">
+        <button class="icon-btn menu-btn" id="menuBtn" aria-label="Menu">
+          <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+        <div class="search" id="search">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>
+          <input id="q" type="search" placeholder="Search any US or UK stock — ticker or name" autocomplete="off" spellcheck="false">
+          <kbd>/</kbd>
+          <div class="results" id="results" role="listbox"></div>
+        </div>
+        <button class="btn primary" id="quickAdd">
+          <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>Add holding</span>
+        </button>
+      </header>
+      <div id="demoBar" class="demo-bar" hidden></div>
+      <main id="view" class="view" tabindex="-1"></main>
+    </div>
+  </div>
+
+  <div class="modal-wrap" id="modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true"><div id="modalBody"></div></div>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+  <div class="tip" id="tip"></div>
+
+  <script type="module" src="assets/js/main.js"></script>
+</body>
+</html>

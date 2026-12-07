@@ -1,0 +1,2 @@
+# Extra US tickers to track that aren't in the NASDAQ Trader directory (e.g. some OTC ADRs).
+# One per line:  SYMBOL,Company name

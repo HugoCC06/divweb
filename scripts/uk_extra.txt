@@ -1,0 +1,11 @@
+# Extra UK (LSE) tickers to track on top of the FTSE 100 + FTSE 250.
+# One per line:  EPIC,Company name      (the .L suffix is added automatically)
+# Good place for AIM shares, FTSE SmallCap names and investment trusts.
+JET2,Jet2
+FEVR,Fevertree Drinks
+YNGA,Young & Co's Brewery
+JDG,Judges Scientific
+CHG,Chemring Group
+MCB,McBride
+TCAP,TP ICAP Group
+NWG,NatWest Group
